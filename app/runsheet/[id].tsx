@@ -23,6 +23,7 @@ import { Badge, BadgeStatus, PrimaryButton, SecondaryButton, ErrorBanner, SubZon
 import { runsheetsService } from '@/services/runsheets.service';
 import { Parcel, ParcelStatus, ApiError, formatTND } from '@/types';
 import { sousZonesDe } from '@/utils/zones';
+import { MOTIFS_REPORT, MOTIFS_RETOUR } from '@/constants/motifs';
 import type { CorrectionMotif } from '@/services/runsheets.service';
 
 /**
@@ -110,10 +111,12 @@ export default function ParcelDetailScreen() {
 
   // Modals for actions
   const [returnModalVisible, setReturnModalVisible] = useState(false);
-  const [returnReason, setReturnReason] = useState('Client injoignable');
+  const [returnReason, setReturnReason] = useState<string>(MOTIFS_RETOUR[0]);
+  const [returnNote, setReturnNote] = useState('');
 
   const [postponeModalVisible, setPostponeModalVisible] = useState(false);
-  const [postponeReason, setPostponeReason] = useState('Client absent');
+  const [postponeReason, setPostponeReason] = useState<string>(MOTIFS_REPORT[0]);
+  const [postponeNote, setPostponeNote] = useState('');
 
   const [partialModalVisible, setPartialModalVisible] = useState(false);
   const [partialQuantity, setPartialQuantity] = useState('1');
@@ -195,7 +198,10 @@ export default function ParcelDetailScreen() {
     try {
       await runsheetsService.returnParcel(parcel.id, {
         reason: returnReason.trim(),
+        // Note libre du livreur, lue par l'exploitation et l'expéditeur.
+        ...(returnNote.trim() ? { notes: returnNote.trim() } : {}),
       });
+      setReturnNote('');
       feedback.remove();
       router.back();
     } catch (err: unknown) {
@@ -219,7 +225,9 @@ export default function ParcelDetailScreen() {
       const resultat = await runsheetsService.postponeParcel(parcel.id, {
         reason: postponeReason.trim(),
         nextDeliveryDate: demain,
+        ...(postponeNote.trim() ? { notes: postponeNote.trim() } : {}),
       });
+      setPostponeNote('');
       feedback.success();
       if (resultat?.status === 'returned') {
         // 3e tentative sans livraison : le système a retourné le colis.
@@ -647,18 +655,15 @@ export default function ParcelDetailScreen() {
               </TouchableOpacity>
             </View>
             <Text style={styles.modalSubtitle}>
-              Sélectionnez ou précisez la raison pour laquelle le colis n&apos;a pas pu être livré :
+              Choisissez le motif du retour :
             </Text>
 
-            {/* Common reasons list */}
-            {[
-              'Client injoignable après relances',
-              'Colis refusé - Produit non conforme',
-              'Client a annulé la commande',
-              'Adresse erronée ou introuvable',
-            ].map((reason) => (
+            {/* Motifs de retour (liste RUNEX) */}
+            <ScrollView style={styles.reasonList} keyboardShouldPersistTaps="handled">
+            {MOTIFS_RETOUR.map((reason) => (
               <TouchableOpacity
                 key={reason}
+                testID={`motif-retour-${reason}`}
                 activeOpacity={0.8}
                 onPress={() => setReturnReason(reason)}
                 style={[
@@ -678,13 +683,16 @@ export default function ParcelDetailScreen() {
                 </Text>
               </TouchableOpacity>
             ))}
+            </ScrollView>
 
             <TextInput
+              testID="note-retour"
               style={styles.modalInput}
-              placeholder="Autre motif ou précision..."
+              placeholder="Note pour l'expéditeur (facultatif)"
               placeholderTextColor={colors.text.muted}
-              value={returnReason}
-              onChangeText={setReturnReason}
+              value={returnNote}
+              onChangeText={setReturnNote}
+              maxLength={300}
             />
 
             <View style={styles.modalActionsRow}>
@@ -723,7 +731,7 @@ export default function ParcelDetailScreen() {
               </TouchableOpacity>
             </View>
             <Text style={styles.modalSubtitle}>
-              Indiquez la raison du report demandé par le client :
+              Choisissez le motif du report :
             </Text>
             {(parcel?.attempts ?? 0) >= MAX_TENTATIVES - 1 && (
               <View style={styles.lastAttemptBox} testID="derniere-tentative">
@@ -734,10 +742,12 @@ export default function ParcelDetailScreen() {
               </View>
             )}
 
-            {['Client absent', 'Reporté à demain 14h', 'Client demande report fin de semaine'].map(
+            <ScrollView style={styles.reasonList} keyboardShouldPersistTaps="handled">
+            {MOTIFS_REPORT.map(
               (r) => (
                 <TouchableOpacity
                   key={r}
+                  testID={`motif-report-${r}`}
                   activeOpacity={0.8}
                   onPress={() => setPostponeReason(r)}
                   style={[styles.reasonOption, postponeReason === r && styles.reasonOptionSelected]}
@@ -755,6 +765,17 @@ export default function ParcelDetailScreen() {
                 </TouchableOpacity>
               )
             )}
+            </ScrollView>
+
+            <TextInput
+              testID="note-report"
+              style={styles.modalInput}
+              placeholder="Note pour l'expéditeur (facultatif)"
+              placeholderTextColor={colors.text.muted}
+              value={postponeNote}
+              onChangeText={setPostponeNote}
+              maxLength={300}
+            />
 
             <View style={styles.modalActionsRow}>
               <SecondaryButton
@@ -1170,6 +1191,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '92%',
     backgroundColor: colors.surface,
     borderRadius: radii.card,
     padding: spacing.xl,
@@ -1191,6 +1213,8 @@ const styles = StyleSheet.create({
     color: colors.text.secondary,
     marginBottom: spacing.md,
   },
+  /** Liste des motifs : défile sur un petit écran. */
+  reasonList: { maxHeight: 340, flexGrow: 0 },
   reasonOption: {
     flexDirection: 'row',
     alignItems: 'center',
